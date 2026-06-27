@@ -325,6 +325,7 @@
     <select id="clf-filter" onchange="renderClassify()">
       <option value="미분류">미분류만</option>
       <option value="검토필요">검토 필요만</option>
+      <option value="qc의심">QC 의심만</option>
       <option value="all">전체</option>
     </select>
     <span class="fl" style="margin-left:.5rem">분류유형</span>
@@ -669,6 +670,7 @@ function _renderClassifyPage() {
   let rows = all.filter(r => {
     if(filterVal === '미분류'  && (r.분류유형||'미분류') !== '미분류') return false;
     if(filterVal === '검토필요' && !r.검토필요) return false;
+    if(filterVal === 'qc의심'  && !(r.qcCandidate && !r.qcIssue)) return false;
     if(typeFilter && r.분류유형 !== typeFilter) return false;
     return true;
   }).sort((a,b)=>(b.통화일자||'').localeCompare(a.통화일자||''));
@@ -676,9 +678,11 @@ function _renderClassifyPage() {
   const total   = rows.length;
   const unclf   = all.filter(r=>!r.분류유형||r.분류유형==='미분류').length;
   const needRev = all.filter(r=>r.검토필요).length;
+  const qcSusp  = all.filter(r=>r.qcCandidate && !r.qcIssue).length;
   document.getElementById('clf-stat').innerHTML =
     `전체 ${all.length}건 중 미분류 ${unclf}건` +
     (needRev ? ` | <span style="color:#ea580c;font-weight:600">⚠ 검토필요 ${needRev}건</span>` : '') +
+    (qcSusp  ? ` | <span style="color:#7c3aed;font-weight:600">🔍 QC의심 ${qcSusp}건</span>` : '') +
     ` | 표시 ${total}건`;
 
   const totalPages = Math.max(1, Math.ceil(total / CLF_PER));
@@ -722,7 +726,21 @@ function _renderClassifyPage() {
       const reviewBadge = isReview
         ? `<span class="badge b-검토필요" onclick="toggleReview('${r._id}')" title="클릭하면 검토완료 처리">⚠ 검토필요</span>`
         : `<span style="font-size:.65rem;color:#94a3b8;cursor:pointer" onclick="toggleReview('${r._id}')" title="검토필요로 표시">○</span>`;
-      let html = `<tr data-id="${r._id}" style="${rowBg}">
+      const hasQc = r.qcCandidate || r.qcIssue;
+      const qcCur = r.qcIssue || (r.qcCandidate ? r.qcCandidate : '-');
+      const qcOpts = ['-','채널 전환','안내 오류'].map(v=>
+        `<option value="${v}"${qcCur===v?' selected':''}>${v}</option>`).join('');
+      const qcBg    = r.qcIssue === '채널 전환' ? '#f3e8ff' : r.qcIssue === '안내 오류' ? '#fee2e2' : r.qcCandidate ? '#fff7ed' : '#f8fafc';
+      const qcColor = r.qcIssue === '채널 전환' ? '#7c3aed' : r.qcIssue === '안내 오류' ? '#dc2626' : r.qcCandidate ? '#ea580c' : '#94a3b8';
+      const qcLabel = hasQc
+        ? `<span style="font-size:.68rem;font-weight:700;color:${qcColor}">🔍 ${r.qcIssue || 'QC의심'}</span>`
+        : '';
+      const qcCtrl = `<select onchange="setQcIssue('${r._id}',this.value)"
+        style="font-size:.68rem;border:1px solid ${hasQc?qcColor:'#e2e8f0'};border-radius:12px;padding:.1rem .35rem;background:${qcBg};color:${qcColor};cursor:pointer;outline:none">
+        ${qcOpts}
+      </select>`;
+      const rowBgFinal = r.qcCandidate && !r.qcIssue ? 'background:#fdf4ff' : isReview ? 'background:#fff7ed' : isUnclf ? 'background:#fefce8' : '';
+      let html = `<tr data-id="${r._id}" style="${rowBgFinal}">
         <td style="white-space:nowrap">${r.통화일자||'-'}</td>
         <td style="white-space:nowrap">${r.상담사||'-'}</td>
         <td style="font-size:.74rem;color:var(--muted);max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${r.상담유형||'-'}</td>
@@ -737,7 +755,10 @@ function _renderClassifyPage() {
               style="width:100%;border:1.5px solid ${color};border-radius:6px;padding:.22rem .4rem;font-size:.78rem;font-weight:600;color:${color};background:#fff;cursor:pointer">
               ${opts}
             </select>
-            ${reviewBadge}
+            <div style="display:flex;gap:.3rem;align-items:center;flex-wrap:wrap">
+              ${reviewBadge}
+              ${qcCtrl}
+            </div>
           </div>
         </td>
         <td>
@@ -1435,7 +1456,9 @@ function setQcIssue(id, val) {
     r.검토필요 = false;
   }
   save(data);
-  renderAgent();
+  // 현재 활성 탭에 맞게 리렌더
+  if(document.getElementById('view-classify').style.display !== 'none') _renderClassifyPage();
+  if(document.getElementById('view-agent').style.display    !== 'none') renderAgent();
 }
 
 /* ══════════════════════════════════════════
