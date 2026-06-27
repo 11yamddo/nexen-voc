@@ -724,8 +724,10 @@ function _renderClassifyPage() {
       const faultStyle = FAULT_STYLE[curFault] || FAULT_STYLE['해당없음'];
       const faultOpts  = FAULT_OPTS.map(f=>`<option value="${f}"${curFault===f?' selected':''}>${f}</option>`).join('');
       const reviewBadge = isReview
-        ? `<span class="badge b-검토필요" onclick="toggleReview('${r._id}')" title="클릭하면 검토완료 처리">⚠ 검토필요</span>`
-        : `<span style="font-size:.65rem;color:#94a3b8;cursor:pointer" onclick="toggleReview('${r._id}')" title="검토필요로 표시">○</span>`;
+        ? (r.qcCandidate && !r.qcIssue
+            ? `<span class="badge b-검토필요" onclick="toggleReview('${r._id}')" title="클릭하면 옆 QC값으로 확정" style="cursor:pointer">✓ 검토완료</span>`
+            : `<span class="badge b-검토필요" onclick="toggleReview('${r._id}')" title="클릭하면 검토완료 처리">⚠ 검토필요</span>`)
+        : '';
       const hasQc = r.qcCandidate || r.qcIssue;
       const qcCur = r.qcIssue || (r.qcCandidate ? r.qcCandidate : '-');
       const qcOpts = ['-','채널 전환','안내 오류'].map(v=>
@@ -735,7 +737,7 @@ function _renderClassifyPage() {
       const qcLabel = hasQc
         ? `<span style="font-size:.68rem;font-weight:700;color:${qcColor}">🔍 ${r.qcIssue || 'QC의심'}</span>`
         : '';
-      const qcCtrl = `<select onchange="setQcIssue('${r._id}',this.value)"
+      const qcCtrl = `<select class="qc-issue-sel" onchange="setQcIssue('${r._id}',this.value)"
         style="font-size:.68rem;border:1px solid ${hasQc?qcColor:'#e2e8f0'};border-radius:12px;padding:.1rem .35rem;background:${qcBg};color:${qcColor};cursor:pointer;outline:none">
         ${qcOpts}
       </select>`;
@@ -846,11 +848,20 @@ function updateClass(id, val) {
 
 function toggleReview(id) {
   const data = load();
-  const idx = data.findIndex(x=>x._id===id);
-  if(idx===-1) return;
-  data[idx].검토필요 = !data[idx].검토필요;
-  save(data);
-  _renderClassifyPage();
+  const r = data.find(x => x._id === id);
+  if (!r) return;
+
+  if (r.qcCandidate && !r.qcIssue) {
+    // QC 의심 건: 옆 드롭다운에서 선택된 값으로 확정
+    const row = document.querySelector(`tr[data-id="${id}"]`);
+    const sel = row && row.querySelector('.qc-issue-sel');
+    const val = sel ? sel.value : r.qcCandidate;
+    setQcIssue(id, val);
+  } else {
+    r.검토필요 = false;
+    save(data);
+    _renderClassifyPage();
+  }
 }
 
 function updateFault(id, val) {
